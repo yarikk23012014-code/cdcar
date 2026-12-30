@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Половина экрана</title>
+<style>
+  :root { color-scheme: dark; --bg:#000; --text:#fff; --accent:#ffcf33; --off:#e5484d; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { width:100%; height:100%; overflow:hidden; background:var(--bg); color:var(--text);
+    font-family:system-ui,sans-serif; user-select:none; -webkit-user-select:none;
+    -webkit-touch-callout:none; touch-action:none; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; }
+  #menu { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:20px; padding:24px; text-align:center; }
+  #menu p { max-width:36ch; line-height:1.5; }
+  button { border:0; cursor:pointer; font:600 18px system-ui,sans-serif; }
+  #deny { background:#333; color:#fff; padding:16px 28px; border-radius:12px; }
+  #start, #pick { background:var(--accent); color:#000; padding:16px 28px; border-radius:12px; }
+  #close { position:fixed; left:50%; top:50%; width:110px; height:110px; border-radius:50%;
+    background:var(--off); color:#fff; font-size:48px; transform:translate(-50%,-50%) scale(0);
+    visibility:hidden; transition:transform .35s cubic-bezier(.3,1.8,.5,1), visibility .35s; }
+  #close.show { visibility:visible; transform:translate(-50%,-50%) scale(1); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="menu">
+  <p id="info">Можно ли использовать демонстрацию экрана?</p>
+  <button id="start">Разрешить</button>
+  <button id="deny">Не разрешать</button>
+  <button id="pick" hidden>Выбрать запись экрана</button>
+  <input id="file" type="file" accept="video/*,image/*" hidden>
+</div>
+
+<button id="close" aria-label="Закрыть сайт">✕</button>
+
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('view'), ctx = canvas.getContext('2d');
+const video = document.createElement('video');
+video.muted = true; video.playsInline = true; video.loop = true;
+let source = null, stream = null, timer = null, off = false;
+
+function noCapture() {
+  $('info').textContent = 'Этот браузер не умеет захватывать экран (так почти на всех телефонах). Можно выбрать запись экрана или скриншот.';
+  $('start').hidden = true;
+  $('deny').hidden = true;
+  $('pick').hidden = false;
+}
+$('deny').onclick = () => {
+  $('info').textContent = 'Без демонстрации экрана сайт ничего не покажет. Если передумаете, нажмите «Разрешить».';
+};
+
+$('start').onclick = async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return noCapture();
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video:true, audio:false });
+    video.srcObject = stream;
+    await video.play();
+    source = video;
+    $('menu').hidden = true;
+    stream.getVideoTracks()[0].onended = () => {
+      source = null; $('menu').hidden = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    };
+  } catch (e) {
+    $('info').textContent = 'Доступ к экрану не получен. Нажмите «Разрешить» ещё раз и выберите, что показывать.';
+  }
+};
+
+$('pick').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  if (f.type.startsWith('image/')) {
+    const img = new Image();
+    img.onload = () => { source = img; $('menu').hidden = true; };
+    img.src = url;
+  } else {
+    video.src = url;
+    await video.play();
+    source = video;
+    $('menu').hidden = true;
+  }
+};
+
+function draw() {
+  if (off) return;
+  if (source) {
+    const w = source.videoWidth || source.naturalWidth;
+    const h = source.videoHeight || source.naturalHeight;
+    if (w && h) {
+      const tall = h >= w;
+      const cw = tall ? w : Math.floor(w / 2);
+      const ch = tall ? Math.floor(h / 2) : h;
+      if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+      ctx.drawImage(source, 0, 0, cw, ch, 0, 0, cw, ch);
+    }
+  }
+  requestAnimationFrame(draw);
+}
+draw();
+
+// Долгое нажатие
+addEventListener('pointerdown', e => {
+  if (off || e.target.closest('button')) return;
+  $('close').classList.remove('show');
+  timer = setTimeout(() => $('close').classList.add('show'), 700);
+});
+['pointerup','pointercancel'].forEach(n => addEventListener(n, () => clearTimeout(timer)));
+addEventListener('contextmenu', e => e.preventDefault());
+
+$('close').onclick = () => {
+  off = true;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  video.pause();
+  window.close();
+  // если браузер не дал закрыть вкладку
+  setTimeout(() => {
+    document.body.innerHTML = '<p style="position:fixed;top:45%;width:100%;text-align:center">Выключено. Вкладку можно закрыть.</p>';
+  }, 200);
+};
+</script>
+</body>
+</html>
